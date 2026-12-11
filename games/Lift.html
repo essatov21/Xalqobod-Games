@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>THE LIFT - Casino</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Teko:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap');
+
+        :root {
+            --bg: #050505;
+            --shaft: #0a0a0c;
+            --accent: #00ff88;
+            --danger: #ff2a2a;
+            --metal: #2a2d34;
+            --glass: rgba(16, 18, 27, 0.8);
+        }
+
+        body {
+            background: var(--bg); color: #fff;
+            font-family: 'JetBrains Mono', monospace;
+            overflow: hidden; touch-action: none; user-select: none;
+        }
+
+        /* ─── АНИМАЦИИ ШАХТЫ И ЛИФТА ─── */
+        #game-area {
+            position: relative; width: 100%; height: 100%;
+            background: var(--shaft); overflow: hidden;
+            border-radius: 24px; box-shadow: inset 0 0 100px rgba(0,0,0,0.9);
+            perspective: 1000px;
+        }
+
+        /* Фон шахты (Параллакс) */
+        .shaft-bg {
+            position: absolute; width: 100%; height: 300%; top: -100%;
+            background-image: 
+                linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px),
+                linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px);
+            background-size: 20% 100px;
+            border-left: 5px solid #111; border-right: 5px solid #111;
+        }
+        .moving .shaft-bg { animation: scrollShaft 1s linear infinite; }
+        @keyframes scrollShaft { 0% { transform: translateY(0); } 100% { transform: translateY(100px); } }
+
+        /* Кабина лифта */
+        #elevator {
+            position: absolute; left: 50%; bottom: 20%;
+            transform: translateX(-50%);
+            width: 140px; height: 180px;
+            background: linear-gradient(180deg, #3a3f4a 0%, #1e2026 100%);
+            border: 2px solid #555; border-bottom: 8px solid #222;
+            border-radius: 4px 4px 0 0;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.8), inset 0 0 20px rgba(0,0,0,0.5);
+            transition: bottom 0.5s ease; z-index: 10;
+        }
+        
+        /* Свет в кабине */
+        .cabin-light {
+            position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
+            width: 60px; height: 10px; background: #fff;
+            box-shadow: 0 0 30px #fff, 0 0 60px var(--accent);
+            border-radius: 10px 10px 0 0;
+        }
+        .crashed .cabin-light { background: #555; box-shadow: none; }
+        .moving .cabin-light { box-shadow: 0 0 20px #fff, 0 0 40px #00aaff; }
+
+        /* Трос */
+        #cable {
+            position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+            width: 6px; height: 1000px;
+            background: repeating-linear-gradient(45deg, #444, #444 4px, #222 4px, #222 8px);
+            border-left: 1px solid #666; border-right: 1px solid #111;
+        }
+        .crashed #cable { display: none; }
+
+        /* Двери лифта */
+        .doors {
+            position: absolute; top: 10px; left: 10px; right: 10px; bottom: 10px;
+            display: flex; gap: 2px; overflow: hidden; background: #111;
+        }
+        .door {
+            flex: 1; background: #2a2d34; border: 1px solid #444;
+            transition: transform 1s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        /* Состояние дверей */
+        .doors-open .door:first-child { transform: translateX(-95%); }
+        .doors-open .door:last-child { transform: translateX(95%); }
+
+        /* Анимация тряски (в движении) */
+        .moving #elevator { animation: rumble 0.2s infinite alternate; }
+        @keyframes rumble { 0% { margin-left: -1px; margin-bottom: -1px; } 100% { margin-left: 1px; margin-bottom: 1px; } }
+
+        /* Анимация обвала */
+        .crashed #elevator { animation: freefall 1.5s cubic-bezier(.55,.085,.68,.53) forwards; }
+        @keyframes freefall { 
+            0% { bottom: 20%; transform: translateX(-50%) rotate(0deg); } 
+            20% { bottom: 22%; transform: translateX(-50%) rotate(-2deg); }
+            100% { bottom: -150%; transform: translateX(-50%) rotate(10deg) scale(0.8); } 
+        }
+
+        .screen-shake { animation: bigShake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes bigShake { 
+            0%, 100% { transform: translate(0, 0) rotate(0); }
+            10%, 30%, 50%, 70%, 90% { transform: translate(-15px, 15px) rotate(-2deg); }
+            20%, 40%, 60%, 80% { transform: translate(15px, -15px) rotate(2deg); }
+        }
+
+        /* ─── ИНТЕРФЕЙС И OVERLAYS ─── */
+        .glass-panel {
+            background: var(--glass); backdrop-filter: blur(16px);
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        
+        #hud {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            text-align: center; z-index: 50; text-shadow: 0 4px 20px rgba(0,0,0,0.8);
+        }
+        .floor-num { font-family: 'Teko', sans-serif; font-size: 6rem; line-height: 1; font-weight: 700; color: #fff; }
+        .mult-num { font-size: 2rem; color: var(--accent); font-weight: 700; }
+        .crashed .floor-num, .crashed .mult-num { color: var(--danger); text-shadow: 0 0 30px var(--danger); }
+
+        /* Таймер остановки */
+        #stop-overlay {
+            position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8); border: 2px solid var(--accent);
+            padding: 20px 40px; border-radius: 20px; text-align: center;
+            z-index: 60; opacity: 0; transition: opacity 0.3s; pointer-events: none;
+        }
+        #stop-overlay.visible { opacity: 1; animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes popIn { 0% { transform: translate(-50%, -40%) scale(0.8); } 100% { transform: translate(-50%, -50%) scale(1); } }
+
+        /* Всплывающие уведомления о выходе (Кружочки) */
+        .exit-badge {
+            position: absolute; bottom: 30%; left: 50%;
+            background: rgba(0, 255, 136, 0.2); border: 1px solid var(--accent);
+            color: var(--accent); padding: 5px 15px; border-radius: 50px;
+            font-size: 0.8rem; font-weight: bold; z-index: 40;
+            animation: floatOut 2s forwards; pointer-events: none; white-space: nowrap;
+        }
+        @keyframes floatOut {
+            0% { transform: translate(-50%, 0) scale(0.5); opacity: 0; }
+            20% { transform: translate(calc(-50% + (Math.random() * 100 - 50)px), -50px) scale(1.2); opacity: 1; }
+            100% { transform: translate(calc(-50% + (Math.random() * 200 - 100)px), -200px) scale(1); opacity: 0; }
+        }
+
+        /* Канвас для искр */
+        #fx-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+
+        /* Кнопки */
+        .btn-bet { background: linear-gradient(180deg, #00ff88 0%, #00b35f 100%); border-bottom: 4px solid #008044; color: #000; transition: 0.1s; }
+        .btn-bet:active:not(:disabled) { transform: translateY(4px); border-bottom-width: 0px; }
+        .btn-bet:disabled { background: #333; border-bottom: 4px solid #111; color: #666; }
+        
+        .btn-cashout { background: linear-gradient(180deg, #ffb800 0%, #cc9300 100%); border-bottom: 4px solid #805c00; color: #000; animation: pulseGlow 1s infinite alternate; }
+        @keyframes pulseGlow { 0% { box-shadow: 0 0 10px #ffb800; } 100% { box-shadow: 0 0 30px #ffb800, 0 0 60px #cc9300; } }
+
+        /* Скроллбар */
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+        
+        /* Панель админа */
+        #admin-panel { display: none; }
+        body.is-admin #admin-panel { display: flex; }
+    </style>
+</head>
+<body class="p-2 h-screen flex flex-col md:flex-row gap-2">
+
+    <div class="glass-panel w-full md:w-80 rounded-3xl flex flex-col overflow-hidden shrink-0">
+        <div class="p-4 border-b border-gray-800 flex justify-between items-center bg-black/40">
+            <div>
+                <h2 class="text-xs text-gray-400 uppercase tracking-widest font-bold">Баланс</h2>
+                <div id="ui-balance" class="text-xl font-bold text-yellow-400">0 UZS</div>
+            </div>
+            <button onclick="auth()" class="w-10 h-10 bg-gray-800 rounded-xl hover:bg-gray-700 flex items-center justify-center">
+                <i class="fa-solid fa-user"></i>
+            </button>
+        </div>
+        
+        <div class="p-3 bg-gray-900/50 text-xs font-bold text-gray-500 uppercase flex justify-between">
+            <span>Пассажиры</span>
+            <span id="ui-total-bets">0 UZS</span>
+        </div>
+
+        <div id="players-list" class="flex-1 overflow-y-auto p-2 flex flex-col gap-2">
+            </div>
+    </div>
+
+    <div class="flex-1 flex flex-col gap-2 relative">
+        
+        <div id="admin-panel" class="absolute top-4 left-4 z-50 bg-red-900/80 p-2 rounded-xl border border-red-500 gap-2 backdrop-blur-md">
+            <span class="text-xs font-bold text-red-200 uppercase flex items-center">Admin</span>
+            <button onclick="forceCrash(true)" class="bg-red-600 px-3 py-1 rounded text-xs font-bold hover:bg-red-500">Оборвать Трос</button>
+            <button onclick="forceCrash(false)" class="bg-green-600 px-3 py-1 rounded text-xs font-bold hover:bg-green-500">Безопасный Этаж</button>
+        </div>
+
+        <div id="game-area" class="flex-1">
+            <div class="shaft-bg"></div>
+            
+            <canvas id="fx-canvas"></canvas>
+
+            <div id="hud">
+                <div id="ui-status" class="text-xs uppercase tracking-[0.3em] text-gray-400 font-bold mb-1">Посадка</div>
+                <div class="floor-num"><span id="ui-floor">1</span><span class="text-3xl text-gray-500">F</span></div>
+                <div class="mult-num" id="ui-mult">1.00x</div>
+            </div>
+
+            <div id="stop-overlay">
+                <div class="text-sm text-gray-300 uppercase tracking-widest mb-2 font-bold"><i class="fa-solid fa-bell mr-2"></i>Остановка</div>
+                <div class="text-3xl text-green-400 font-bold mb-1" id="ui-stop-mult">x1.15</div>
+                <div class="text-xs text-gray-400 uppercase">Следующий этаж через</div>
+                <div class="text-4xl text-white font-bold mt-2" id="ui-timer">3.0s</div>
+            </div>
+
+            <div id="elevator">
+                <div id="cable"></div>
+                <div class="cabin-light"></div>
+                <div class="doors" id="doors">
+                    <div class="door flex items-center justify-end pr-2 text-gray-600 text-[10px]"><i class="fa-solid fa-chevron-right"></i></div>
+                    <div class="door flex items-center justify-start pl-2 text-gray-600 text-[10px]"><i class="fa-solid fa-chevron-left"></i></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass-panel p-4 md:p-6 rounded-3xl shrink-0 flex flex-col md:flex-row gap-4">
+            <div class="flex-1">
+                <div class="flex justify-between text-xs text-gray-400 font-bold uppercase mb-2">
+                    <span>Сумма ставки</span>
+                    <span id="ui-win-calc" class="text-green-400">Прибыль: 0</span>
+                </div>
+                <div class="flex gap-2">
+                    <div class="relative flex-1">
+                        <i class="fa-solid fa-coins absolute left-4 top-1/2 -translate-y-1/2 text-gray-500"></i>
+                        <input type="number" id="inp-bet" value="1000" step="1000" oninput="calcWin()" class="w-full bg-black/50 border border-gray-700 rounded-2xl p-4 pl-10 text-xl font-bold text-center outline-none focus:border-green-500 transition-colors">
+                    </div>
+                    <div class="flex flex-col gap-1 w-16">
+                        <button onclick="adjBet(0.5)" class="flex-1 bg-gray-800 rounded-lg text-xs font-bold hover:bg-gray-700">/2</button>
+                        <button onclick="adjBet(2)" class="flex-1 bg-gray-800 rounded-lg text-xs font-bold hover:bg-gray-700">x2</button>
+                    </div>
+                </div>
+            </div>
+            <div class="flex-1 flex items-end">
+                <button id="btn-action" onclick="handleAction()" class="btn-bet w-full h-16 md:h-[72px] rounded-2xl text-2xl uppercase tracking-widest font-bold shadow-lg">
+                    Зайти в лифт
+                </button>
+            </div>
+        </div>
+    </div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, set, get, update, onValue, remove } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    // ─── КОНФИГ FIREBASE ───
+    const firebaseConfig = {
+        apiKey: "AIzaSyDV7D4_-Lrsw0g2nFsK6la19wawXP78nMQ",
+        authDomain: "xalqobod-delivery.firebaseapp.com",
+        projectId: "xalqobod-delivery",
+        databaseURL: "https://xalqobod-delivery-default-rtdb.firebaseio.com"
+    };
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // ─── СОСТОЯНИЕ КЛИЕНТА ───
+    let user = { phone: localStorage.getItem('casino_phone'), name: 'Игрок', balance: 0 };
+    let myBet = 0;
+    let hasCashedOut = false;
+    let isHost = false;
+    
+    // Глобальное состояние игры
+    let gameState = { phase: 'WAITING', floor: 1, mult: 1.00, timer: 10 };
+    
+    // Формула роста: каждый этаж дает +15% к предыдущему
+    const getMultForFloor = (f) => Math.pow(1.40, f - 1);
+
+    // ─── ИНИЦИАЛИЗАЦИЯ ───
+    window.auth = async () => {
+        let p = prompt("Ваш номер телефона (998...):", user.phone || '');
+        if(p) { localStorage.setItem('casino_phone', p); location.reload(); }
+    };
+
+    async function init() {
+        if(!user.phone) return auth();
+        
+        // Чтение баланса
+        onValue(ref(db, `casino_users/${user.phone}/balance`), s => {
+            if(!s.exists()) set(ref(db, `casino_users/${user.phone}`), { balance: 50000 });
+            user.balance = s.val() || 0;
+            document.getElementById('ui-balance').innerText = user.balance.toLocaleString() + " UZS";
+        });
+
+        // Проверка Хоста (Синхронизация)
+        const roomRef = ref(db, 'lift_room/state');
+        const snap = await get(roomRef);
+        if (!snap.exists() || (Date.now() - (snap.val().lastUpdate || 0) > 15000)) {
+            console.log("Я ХОСТ"); isHost = true; startHostLoop();
+        }
+
+        // Подписка на игру и игроков
+        onValue(roomRef, s => syncState(s.val()));
+        onValue(ref(db, 'lift_room/players'), s => renderPlayers(s.val()));
+        
+        // Секретная админка: нажми 5 раз на баланс
+        let clicks = 0;
+        document.getElementById('ui-balance').onclick = () => {
+            clicks++; if(clicks >= 5) document.body.classList.add('is-admin');
+        };
+
+        // Запуск движка частиц
+        initFX();
+    }
+
+    // ─── ЛОГИКА ХОСТА (СЕРВЕРНАЯ ЧАСТЬ) ───
+    let hostTick = null;
+    function startHostLoop() {
+        if(hostTick) clearInterval(hostTick);
+        
+        let localState = { phase: 'WAITING', floor: 1, mult: 1.00, timer: 10, crashFloor: 2, lastUpdate: Date.now() };
+        let adminOverride = null; // 'crash' | 'safe'
+
+        // Слушаем команды админа
+        onValue(ref(db, 'lift_room/admin'), s => { adminOverride = s.val(); });
+
+        hostTick = setInterval(async () => {
+            if(localState.phase === 'WAITING') {
+                localState.timer -= 0.1;
+                if(localState.timer <= 0) {
+                    localState.phase = 'RISING';
+                    localState.timer = 2; // Едем 2 секунды
+                    localState.floor = 1;
+                    localState.mult = 1.00;
+                    
+                    // Генерация этажа обрыва. Шанс разбиться на 1 этаже: 5%
+                    // На 10 этаже шанс разбиться намного выше.
+                    let target = 1;
+                    while(Math.random() > (0.05 + target * 0.02) && target < 50) target++;
+                    localState.crashFloor = target;
+                    
+                    // Очистка старых ставок
+                    await set(ref(db, 'lift_room/players'), null);
+                }
+            } 
+            else if(localState.phase === 'RISING') {
+                localState.timer -= 0.1;
+                
+                // Проверка на обвал ВО ВРЕМЯ движения
+                if(adminOverride === 'crash' || (localState.floor >= localState.crashFloor && adminOverride !== 'safe')) {
+                    localState.phase = 'CRASHED';
+                    localState.timer = 5; // Пауза после краха
+                    set(ref(db, 'lift_room/admin'), null); // сброс команды
+                }
+                else if(localState.timer <= 0) {
+                    localState.floor++;
+                    localState.mult = getMultForFloor(localState.floor);
+                    localState.phase = 'STOPPED';
+                    localState.timer = 3.0; // Стоим 3 секунды на этаже
+                    set(ref(db, 'lift_room/admin'), null);
+                }
+            }
+            else if(localState.phase === 'STOPPED') {
+                localState.timer -= 0.1;
+                if(localState.timer <= 0) {
+                    localState.phase = 'RISING';
+                    localState.timer = 2; // Снова едем
+                }
+            }
+            else if(localState.phase === 'CRASHED') {
+                localState.timer -= 0.1;
+                if(localState.timer <= 0) {
+                    localState.phase = 'WAITING';
+                    localState.timer = 8;
+                }
+            }
+
+            localState.lastUpdate = Date.now();
+            await set(ref(db, 'lift_room/state'), localState);
+        }, 100);
+    }
+
+    // Функция для админки
+    window.forceCrash = (crash) => set(ref(db, 'lift_room/admin'), crash ? 'crash' : 'safe');
+
+    // ─── СИНХРОНИЗАЦИЯ КЛИЕНТА (UI И АНИМАЦИИ) ───
+    const elGame = document.getElementById('game-area');
+    const elDoors = document.getElementById('doors');
+    const elOverlay = document.getElementById('stop-overlay');
+    const elBtn = document.getElementById('btn-action');
+    
+    let prevPhase = '';
+
+    function syncState(state) {
+        if(!state) return;
+        gameState = state;
+        
+        // Обновление цифр
+        document.getElementById('ui-floor').innerText = state.floor;
+        document.getElementById('ui-mult').innerText = state.mult.toFixed(2) + "x";
+        document.getElementById('ui-stop-mult').innerText = "x" + state.mult.toFixed(2);
+        
+        // Таймеры
+        if(state.phase === 'STOPPED') document.getElementById('ui-timer').innerText = Math.max(0, state.timer).toFixed(1) + "s";
+        if(state.phase === 'WAITING') document.getElementById('ui-status').innerText = `ПОСАДКА (${Math.max(0, state.timer).toFixed(0)}s)`;
+
+        // Обработка фаз
+        if(state.phase !== prevPhase) {
+            elGame.className = 'flex-1 ' + state.phase.toLowerCase(); // добавляем класс rising, stopped, crashed
+            
+            if(state.phase === 'WAITING') {
+                elDoors.classList.add('doors-open');
+                elOverlay.classList.remove('visible');
+                myBet = 0; hasCashedOut = false;
+                elBtn.innerText = "ЗАЙТИ В ЛИФТ";
+                elBtn.className = "btn-bet w-full h-16 md:h-[72px] rounded-2xl text-2xl uppercase font-bold";
+                elBtn.disabled = false;
+            }
+            else if(state.phase === 'RISING') {
+                document.getElementById('ui-status').innerText = "ПОДЪЁМ";
+                elDoors.classList.remove('doors-open');
+                elOverlay.classList.remove('visible');
+                playSynthSound('hum'); // Звук мотора
+                
+                if(myBet > 0 && !hasCashedOut) {
+                    elBtn.innerText = "ДВЕРИ ЗАКРЫТЫ";
+                    elBtn.disabled = true; // Во время движения нельзя выйти
+                } else if(!hasCashedOut) {
+                    elBtn.innerText = "ОЖИДАНИЕ...";
+                    elBtn.disabled = true;
+                }
+            }
+            else if(state.phase === 'STOPPED') {
+                document.getElementById('ui-status').innerText = "ОСТАНОВКА";
+                elDoors.classList.add('doors-open');
+                elOverlay.classList.add('visible');
+                
+                triggerSparks(); // Визуальный эффект торможения
+                playSynthSound('bell'); // Дзинь
+
+                if(myBet > 0 && !hasCashedOut) {
+                    let win = Math.floor(myBet * state.mult);
+                    elBtn.innerText = `ВЫЙТИ (+${win})`;
+                    elBtn.className = "btn-cashout w-full h-16 md:h-[72px] rounded-2xl text-2xl uppercase font-bold shadow-[0_0_20px_#ffb800]";
+                    elBtn.disabled = false; // Кнопка активна!
+                }
+            }
+            else if(state.phase === 'CRASHED') {
+                document.getElementById('ui-status').innerText = "ОБРЫВ ТРОСА";
+                elDoors.classList.remove('doors-open');
+                elOverlay.classList.remove('visible');
+                
+                document.body.classList.add('screen-shake');
+                setTimeout(() => document.body.classList.remove('screen-shake'), 500);
+                
+                triggerSmoke(); // Дым
+                playSynthSound('snap'); // Треск!
+                playSynthSound('crash'); // Грохот
+
+                if(myBet > 0 && !hasCashedOut) {
+                    elBtn.innerText = "РАЗБИЛСЯ";
+                    elBtn.className = "bg-red-900 border-b-4 border-red-950 text-red-400 w-full h-16 rounded-2xl text-2xl uppercase font-bold opacity-50";
+                    elBtn.disabled = true;
+                }
+                myBet = 0;
+            }
+            prevPhase = state.phase;
+        }
+
+        calcWin(); // Обновляем калькулятор
+    }
+
+    // ─── ЛОГИКА СТАВОК И ВЫХОДА ───
+    window.adjBet = (m) => { document.getElementById('inp-bet').value = Math.max(1000, Math.floor(document.getElementById('inp-bet').value * m)); calcWin(); };
+    window.calcWin = () => {
+        let v = parseInt(document.getElementById('inp-bet').value) || 0;
+        document.getElementById('ui-win-calc').innerText = `Прибыль: ${Math.floor(v * gameState.mult)}`;
+    };
+
+    window.handleAction = async () => {
+        if(gameState.phase === 'WAITING' && !myBet) {
+            let amt = parseInt(document.getElementById('inp-bet').value);
+            if(amt < 1000 || amt > user.balance) return alert("Неверная сумма или недостаточно средств!");
+            
+            // Списываем
+            await set(ref(db, `casino_users/${user.phone}/balance`), user.balance - amt);
+            myBet = amt; hasCashedOut = false;
+            
+            // Запись в лобби
+            await set(ref(db, `lift_room/players/${user.phone}`), { name: user.name, bet: amt, status: 'in', floor: 1 });
+            
+            elBtn.innerText = "В ЛИФТЕ";
+            elBtn.disabled = true;
+        }
+        else if(gameState.phase === 'STOPPED' && myBet > 0 && !hasCashedOut) {
+            // ВЫХОДИМ!
+            hasCashedOut = true;
+            elBtn.disabled = true;
+
+            let winMult = gameState.mult;
+            let winAmt = Math.floor(myBet * winMult);
+
+            // Начисляем
+            await set(ref(db, `casino_users/${user.phone}/balance`), user.balance + winAmt);
+            
+            // Обновляем статус игрока (для отображения другим)
+            await update(ref(db, `lift_room/players/${user.phone}`), { status: 'out', floor: gameState.floor, mult: winMult, win: winAmt });
+
+            elBtn.innerText = `УСПЕШНО: ${winAmt}`;
+            elBtn.className = "bg-green-900 border-2 border-green-500 text-green-400 w-full h-16 rounded-2xl text-xl uppercase font-bold";
+            
+            spawnExitBadge(user.name, winAmt);
+            myBet = 0;
+        }
+    };
+
+    // ─── ОТОБРАЖЕНИЕ ИГРОКОВ И ИНДИКАТОРОВ ВЫХОДА ───
+    let knownOuts = new Set();
+
+    function renderPlayers(playersObj) {
+        const list = document.getElementById('players-list');
+        if(!playersObj) { list.innerHTML = ''; document.getElementById('ui-total-bets').innerText = '0 UZS'; knownOuts.clear(); return; }
+
+        let html = '';
+        let total = 0;
+
+        Object.keys(playersObj).forEach(key => {
+            const p = playersObj[key];
+            total += p.bet;
+            
+            // Спавн анимации выхода, если кто-то нажал кнопку
+            if(p.status === 'out' && !knownOuts.has(key)) {
+                knownOuts.add(key);
+                if(key !== user.phone) spawnExitBadge(p.name, p.win); // Не дублируем для себя
+                playSynthSound('coin');
+            }
+
+            // Верстка плашки
+            const isOut = p.status === 'out';
+            const bg = isOut ? 'bg-green-900/30 border-green-800' : 'bg-gray-800/50 border-gray-700';
+            const rightText = isOut ? `<span class="text-green-400 font-bold">Вышел на ${p.floor}F (+${p.win})</span>` : `<span class="text-yellow-400"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Едет</span>`;
+            
+            html += `
+            <div class="flex justify-between items-center p-2 rounded-xl border ${bg} text-xs">
+                <div><div class="font-bold text-gray-200">${p.name}</div><div class="text-gray-500">${p.bet} UZS</div></div>
+                <div class="text-right">${rightText}</div>
+            </div>`;
+        });
+
+        list.innerHTML = html;
+        document.getElementById('ui-total-bets').innerText = total.toLocaleString() + " UZS";
+    }
+
+    // Визуальный кружок/плашка выходящего игрока
+    function spawnExitBadge(name, win) {
+        const badge = document.createElement('div');
+        badge.className = 'exit-badge';
+        badge.innerHTML = `<i class="fa-solid fa-person-walking-arrow-right mr-1"></i> ${name} забрал ${win}!`;
+        
+        // Случайный разброс X координат
+        badge.style.marginLeft = (Math.random() * 100 - 50) + 'px';
+        
+        document.getElementById('game-area').appendChild(badge);
+        setTimeout(() => badge.remove(), 2000);
+    }
+
+    // ─── ДВИЖОК ЧАСТИЦ (ИСКРЫ И ДЫМ) ───
+    const cvs = document.getElementById('fx-canvas');
+    const ctx = cvs.getContext('2d');
+    let particles = [];
+
+    function initFX() {
+        cvs.width = cvs.offsetWidth; cvs.height = cvs.offsetHeight;
+        window.addEventListener('resize', () => { cvs.width = cvs.offsetWidth; cvs.height = cvs.offsetHeight; });
+        requestAnimationFrame(renderFX);
+    }
+
+    function triggerSparks() {
+        // Искры из-под лифта при торможении
+        const cx = cvs.width / 2; const cy = cvs.height * 0.8;
+        for(let i=0; i<30; i++) {
+            particles.push({
+                x: cx + (Math.random()*140 - 70), y: cy,
+                vx: (Math.random() - 0.5) * 10, vy: Math.random() * -10,
+                life: 1.0, type: 'spark'
+            });
+        }
+    }
+
+    function triggerSmoke() {
+        const cx = cvs.width / 2; const cy = 100; // Сверху, где оборвался трос
+        for(let i=0; i<50; i++) {
+            particles.push({
+                x: cx + (Math.random()*20 - 10), y: cy + (Math.random()*20),
+                vx: (Math.random() - 0.5) * 5, vy: Math.random() * 2 + 1,
+                life: 1.0, size: Math.random() * 20 + 10, type: 'smoke'
+            });
+        }
+    }
+
+    function renderFX() {
+        ctx.clearRect(0, 0, cvs.width, cvs.height);
+        for(let i = particles.length - 1; i >= 0; i--) {
+            let p = particles[i];
+            p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+            
+            if(p.type === 'spark') {
+                p.vy += 0.5; // Гравитация
+                ctx.fillStyle = `rgba(255, 200, 0, ${p.life})`;
+                ctx.fillRect(p.x, p.y, 3, 10);
+            } else if(p.type === 'smoke') {
+                p.size += 0.5;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+                ctx.fillStyle = `rgba(100, 100, 100, ${p.life * 0.5})`; ctx.fill();
+            }
+            if(p.life <= 0) particles.splice(i, 1);
+        }
+        requestAnimationFrame(renderFX);
+    }
+
+    // ─── АУДИО СИНТЕЗАТОР (БЕЗ ФАЙЛОВ) ───
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    function playSynthSound(type) {
+        if(audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+
+        const now = audioCtx.currentTime;
+        
+        if(type === 'bell') {
+            // Дзинь (Остановка)
+            osc.type = 'sine'; osc.frequency.setValueAtTime(800, now);
+            gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(0.5, now + 0.05); gain.gain.exponentialRampToValueAtTime(0.01, now + 1);
+            osc.start(now); osc.stop(now + 1);
+        } else if(type === 'snap') {
+            // Резкий щелчок (Обрыв)
+            osc.type = 'sawtooth'; osc.frequency.setValueAtTime(200, now); osc.frequency.exponentialRampToValueAtTime(10, now + 0.1);
+            gain.gain.setValueAtTime(1, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+            osc.start(now); osc.stop(now + 0.2);
+        } else if(type === 'crash') {
+            // Грохот (Белый шум)
+            const bufferSize = audioCtx.sampleRate * 1.5; const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0); for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+            const noise = audioCtx.createBufferSource(); noise.buffer = buffer;
+            
+            const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 400;
+            noise.connect(filter); filter.connect(gain);
+            
+            gain.gain.setValueAtTime(1, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 1.5);
+            noise.start(now);
+        } else if(type === 'coin') {
+            // Кто-то забрал выигрыш
+            osc.type = 'square'; osc.frequency.setValueAtTime(1200, now); osc.frequency.setValueAtTime(1600, now + 0.1);
+            gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+            osc.start(now); osc.stop(now + 0.3);
+        }
+    }
+
+    // Старт
+    init();
+</script>
+</body>
+</html>
